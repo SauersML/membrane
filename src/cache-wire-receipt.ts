@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isLongPlainText } from './utils/json-size.js';
 
 export interface CacheWireMarkerReceipt {
   ordinal: number;
@@ -13,23 +14,24 @@ export interface CacheWireReceipt {
 
 /** Hash a request and every marked prefix in it. Token offsets are estimates. */
 export function computeCacheWireReceipt(rawRequest: unknown): CacheWireReceipt {
-  const requestHash = sha(stableStringify(rawRequest));
-  const blocks = flattenWireBlocks(rawRequest);
-  const prefix: unknown[] = [];
+  const whole = pieceHash();
+  writeStable(rawRequest, whole.write);
+  const prefix = pieceHash();
   const markers: CacheWireMarkerReceipt[] = [];
   let chars = 0;
-  for (const unit of blocks) {
-    prefix.push(unit.identity);
+  flattenWireBlocks(rawRequest).forEach((unit, index) => {
+    prefix.write(index === 0 ? '[' : ',');
+    writeStable(unit.identity, prefix.write);
     chars += unit.estimatedChars;
     if (unit.marked) {
       markers.push({
         ordinal: markers.length,
-        prefixHash: sha(stableStringify(prefix)),
+        prefixHash: prefix.digest(']'),
         estimatedOffset: Math.ceil(chars / 4),
       });
     }
-  }
-  return { requestHash, markers };
+  });
+  return { requestHash: whole.digest(), markers };
 }
 
 interface ReceiptUnit {
@@ -40,7 +42,7 @@ interface ReceiptUnit {
 
 function flattenWireBlocks(rawRequest: unknown): ReceiptUnit[] {
   if (!rawRequest || typeof rawRequest !== 'object') {
-    return [{ identity: rawRequest, marked: false, estimatedChars: stableStringify(rawRequest).length }];
+    return [{ identity: rawRequest, marked: false, estimatedChars: stableLength(rawRequest) }];
   }
   const request = rawRequest as Record<string, unknown>;
   const out: ReceiptUnit[] = [];
@@ -48,13 +50,13 @@ function flattenWireBlocks(rawRequest: unknown): ReceiptUnit[] {
     request.tools.forEach((tool, index) => out.push({
       identity: { surface: 'tool', index, tool },
       marked: hasCacheControl(tool),
-      estimatedChars: stableStringify(tool).length,
+      estimatedChars: stableLength(tool),
     }));
   } else if (request.tools !== undefined) {
     out.push({
       identity: { surface: 'tools', value: request.tools },
       marked: hasCacheControl(request.tools),
-      estimatedChars: stableStringify(request.tools).length,
+      estimatedChars: stableLength(request.tools),
     });
   }
   if (request.system !== undefined) {
@@ -63,13 +65,13 @@ function flattenWireBlocks(rawRequest: unknown): ReceiptUnit[] {
       system.forEach((block, index) => out.push({
         identity: { surface: 'system', index, block },
         marked: hasCacheControl(block),
-        estimatedChars: stableStringify(block).length,
+        estimatedChars: stableLength(block),
       }));
     } else {
       out.push({
         identity: { surface: 'system', value: system },
         marked: hasCacheControl(system),
-        estimatedChars: stableStringify(system).length,
+        estimatedChars: stableLength(system),
       });
     }
   }
@@ -79,7 +81,7 @@ function flattenWireBlocks(rawRequest: unknown): ReceiptUnit[] {
         out.push({
           identity: { surface: 'message', messageIndex, value: message },
           marked: false,
-          estimatedChars: stableStringify(message).length,
+          estimatedChars: stableLength(message),
         });
         return;
       }
@@ -89,7 +91,7 @@ function flattenWireBlocks(rawRequest: unknown): ReceiptUnit[] {
         out.push({
           identity: { surface: 'message', messageIndex, role: record.role, output_config: record.output_config },
           marked: false,
-          estimatedChars: stableStringify(message).length,
+          estimatedChars: stableLength(message),
         });
       } else if (Array.isArray(content)) {
         content.forEach((block, blockIndex) => out.push({
@@ -99,7 +101,7 @@ function flattenWireBlocks(rawRequest: unknown): ReceiptUnit[] {
             ...(record.output_config != null ? { output_config: record.output_config } : {}),
           },
           marked: hasCacheControl(block),
-          estimatedChars: stableStringify({ role: record.role, content: [block] }).length,
+          estimatedChars: stableLength({ role: record.role, content: [block] }),
         }));
       } else {
         out.push({
@@ -108,7 +110,7 @@ function flattenWireBlocks(rawRequest: unknown): ReceiptUnit[] {
             ...(record.output_config != null ? { output_config: record.output_config } : {}),
           },
           marked: hasCacheControl(message),
-          estimatedChars: stableStringify(message).length,
+          estimatedChars: stableLength(message),
         });
       }
     });
@@ -120,15 +122,51 @@ function hasCacheControl(value: unknown): boolean {
   return Boolean(value && typeof value === 'object' && (value as Record<string, unknown>).cache_control);
 }
 
-function stableStringify(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
-  if (value && typeof value === 'object') {
+/** Writes `value` as JSON with sorted keys, in pieces: a request can hold many MB of images, and one string of it all is a copy. */
+function writeStable(value: unknown, write: (piece: string) => void): void {
+  if (Array.isArray(value)) {
+    write('[');
+    value.forEach((item, index) => {
+      if (index > 0) write(',');
+      writeStable(item, write);
+    });
+    write(']');
+  } else if (value && typeof value === 'object') {
     const record = value as Record<string, unknown>;
-    return `{${Object.keys(record).sort().map((key) => `${JSON.stringify(key)}:${stableStringify(record[key])}`).join(',')}}`;
+    write('{');
+    Object.keys(record).sort().forEach((key, index) => {
+      write(`${index > 0 ? ',' : ''}${JSON.stringify(key)}:`);
+      writeStable(record[key], write);
+    });
+    write('}');
+  } else if (isLongPlainText(value)) {
+    write('"');
+    write(value);
+    write('"');
+  } else {
+    write(JSON.stringify(value) ?? 'null');
   }
-  return JSON.stringify(value) ?? 'null';
 }
 
-function sha(value: string): string {
-  return createHash('sha256').update(value).digest('hex');
+function stableLength(value: unknown): number {
+  let length = 0;
+  writeStable(value, (piece) => { length += piece.length; });
+  return length;
+}
+
+/** A sha256 of text given in pieces, readable at any point. Short pieces are joined first, since each update has a fixed cost. */
+function pieceHash() {
+  const hash = createHash('sha256');
+  let held = '';
+  return {
+    write(piece: string): void {
+      if (held.length + piece.length > 65_536) {
+        hash.update(held);
+        held = '';
+      }
+      if (piece.length > 65_536) hash.update(piece);
+      else held += piece;
+    },
+    digest: (end = ''): string => hash.copy().update(held + end).digest('hex'),
+  };
 }

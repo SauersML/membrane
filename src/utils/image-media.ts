@@ -1,3 +1,5 @@
+import { jsonLength } from './json-size.js';
+
 /**
  * A provider refuses a whole request when one of its images is data it
  * doesn't accept, and an image in an agent's history goes out with every
@@ -168,17 +170,13 @@ export function requestByteCap(capBytes?: number): number {
   return capBytes ?? (Number(process.env.MEMBRANE_MAX_REQUEST_BYTES) || DEFAULT_MAX_REQUEST_BYTES);
 }
 
-export function serializedMessageBytes(messages: Array<{ content?: unknown }>): number {
-  return JSON.stringify(messages).length;
-}
-
 export function assertWithinByteBudget(
   messages: Array<{ content?: unknown }>,
   capBytes: number | undefined,
   site: string,
 ): void {
   const cap = requestByteCap(capBytes);
-  const size = serializedMessageBytes(messages);
+  const size = jsonLength(messages);
   if (size <= cap) return;
   let images = 0;
   let imageBytes = 0;
@@ -188,7 +186,7 @@ export function assertWithinByteBudget(
       const typed = b as { type?: string; content?: unknown };
       if (typed.type === 'image') {
         images++;
-        imageBytes += JSON.stringify(b).length;
+        imageBytes += jsonLength(b);
       } else if (typed.type === 'tool_result' && Array.isArray(typed.content)) {
         walk(typed.content);
       }
@@ -210,7 +208,7 @@ export function shedImagesToFitByteBudget(
   site = 'unknown-site',
 ): number {
   const cap = requestByteCap(capBytes);
-  let size = JSON.stringify(messages).length;
+  let size = jsonLength(messages);
   if (size <= cap) return 0;
 
   const placeholder = (): { type: 'text'; text: string } => ({
@@ -229,9 +227,9 @@ export function shedImagesToFitByteBudget(
       if (!b || typeof b !== 'object') continue;
       const typed = b as { type?: string; content?: unknown };
       if (typed.type === 'image') {
-        const before = JSON.stringify(b).length;
+        const before = jsonLength(b);
         content[i] = placeholder();
-        size -= before - JSON.stringify(content[i]).length;
+        size -= before - jsonLength(content[i]);
         shed++;
         if (size <= cap) return true;
       } else if (typed.type === 'tool_result' && Array.isArray(typed.content)) {

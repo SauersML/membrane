@@ -1,5 +1,3 @@
-import { jsonLength } from './json-size.js';
-
 /**
  * A provider refuses a whole request when one of its images is data it
  * doesn't accept, and an image in an agent's history goes out with every
@@ -170,13 +168,32 @@ export function requestByteCap(capBytes?: number): number {
   return capBytes ?? (Number(process.env.MEMBRANE_MAX_REQUEST_BYTES) || DEFAULT_MAX_REQUEST_BYTES);
 }
 
+/** Characters JSON writes escaped. Any surrogate counts here, though JSON escapes only a lone one. */
+const ESCAPED = /["\\\u0000-\u001f\ud800-\udfff]/;
+
+/** Whether `value` is long text that JSON writes as it is between its quotes, as an image's base64 is. */
+export function isLongPlainText(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 1024 && !ESCAPED.test(value);
+}
+
+/** The length of the messages' JSON, counted without writing the images in it out. */
+export function serializedMessageBytes(messages: Array<{ content?: unknown }>): number {
+  let plain = 0;
+  const rest = JSON.stringify(messages, (_key, value: unknown) => {
+    if (!isLongPlainText(value)) return value;
+    plain += value.length;
+    return '';
+  });
+  return rest.length + plain;
+}
+
 export function assertWithinByteBudget(
   messages: Array<{ content?: unknown }>,
   capBytes: number | undefined,
   site: string,
 ): void {
   const cap = requestByteCap(capBytes);
-  const size = jsonLength(messages);
+  const size = serializedMessageBytes(messages);
   if (size <= cap) return;
   let images = 0;
   let imageBytes = 0;
@@ -186,7 +203,7 @@ export function assertWithinByteBudget(
       const typed = b as { type?: string; content?: unknown };
       if (typed.type === 'image') {
         images++;
-        imageBytes += jsonLength(b);
+        imageBytes += JSON.stringify(b).length;
       } else if (typed.type === 'tool_result' && Array.isArray(typed.content)) {
         walk(typed.content);
       }
@@ -208,7 +225,7 @@ export function shedImagesToFitByteBudget(
   site = 'unknown-site',
 ): number {
   const cap = requestByteCap(capBytes);
-  let size = jsonLength(messages);
+  let size = serializedMessageBytes(messages);
   if (size <= cap) return 0;
 
   const placeholder = (): { type: 'text'; text: string } => ({
@@ -227,9 +244,9 @@ export function shedImagesToFitByteBudget(
       if (!b || typeof b !== 'object') continue;
       const typed = b as { type?: string; content?: unknown };
       if (typed.type === 'image') {
-        const before = jsonLength(b);
+        const before = JSON.stringify(b).length;
         content[i] = placeholder();
-        size -= before - jsonLength(content[i]);
+        size -= before - JSON.stringify(content[i]).length;
         shed++;
         if (size <= cap) return true;
       } else if (typed.type === 'tool_result' && Array.isArray(typed.content)) {

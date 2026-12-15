@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { isLongPlainText } from './utils/json-size.js';
+import { isLongPlainText } from './utils/image-media.js';
 
 export interface CacheWireMarkerReceipt {
   ordinal: number;
@@ -122,7 +122,7 @@ function hasCacheControl(value: unknown): boolean {
   return Boolean(value && typeof value === 'object' && (value as Record<string, unknown>).cache_control);
 }
 
-/** Writes `value` as JSON with sorted keys, in pieces: a request can hold many MB of images, and one string of it all is a copy. */
+/** Writes `value` as JSON with sorted keys, in pieces, so a request with many MB of images is never copied whole. */
 function writeStable(value: unknown, write: (piece: string) => void): void {
   if (Array.isArray(value)) {
     write('[');

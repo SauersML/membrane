@@ -6,7 +6,7 @@ import { stripEmptyTextBlocks, stripEmptyTextAfterPassthrough } from '../utils/e
 import { anthropicServerBlockFor, isAnthropicServerBlock, unpairedServerBlocks, type AnthropicServerBlock } from '../utils/anthropic-server-blocks.js';
 import { imageForRequest, urlImageForRequest, assertWithinByteBudget, shedImagesToFitByteBudget } from '../utils/image-media.js';
 import { convertMcpMedia, isSourcelessMedia } from '../utils/mcp-media.js';
-import { isUnsignedThinking } from '../utils/thinking-carriers.js';
+import { isRefusedThinking } from '../utils/thinking-carriers.js';
 import { anthropicToolResultContent, anthropicWireMessages, blockBuiltFrom } from '../utils/anthropic-wire-blocks.js';
 import type {
   ProviderAdapter,
@@ -338,7 +338,7 @@ export class AnthropicAdapter implements ProviderAdapter {
   readonly name = 'anthropic';
   /**
    * Reports what it leaves out or replaces: media with no source object, a
-   * thinking block with no signature, an image whose data the API doesn't
+   * thinking block the API would refuse, an image whose data the API doesn't
    * accept, which goes as the placeholder, a block in a tool_result's content
    * other than text and a base64 or URL image, whitespace-only text, an
    * error tool_result's image, which goes as a note, an error tool_result
@@ -1240,7 +1240,7 @@ function anthropicUrlImage(url: string): Anthropic.ImageBlockParam | Anthropic.T
  * membrane's first, at the top of the turn and inside a `tool_result`. A
  * document that doesn't convert, with no source after that, is left out, and
  * so is an image with no source object that isn't MCP's form, with neither
- * `data` nor `mimeType`. A thinking block with no signature is left out too.
+ * `data` nor `mimeType`. A thinking block the API would refuse is left out too.
  * A `tool_result`'s content carries text and images only, an error result's
  * text only, with an image there going as a note, and an error result with
  * nothing to send carries a note.
@@ -1322,7 +1322,7 @@ export function toAnthropicContent(
         
       case 'thinking':
         // The API refuses a thinking block without a valid signature.
-        if (isUnsignedThinking(block)) break;
+        if (isRefusedThinking(block)) break;
         result.push({
           type: 'thinking',
           thinking: block.thinking,
@@ -1331,6 +1331,7 @@ export function toAnthropicContent(
         break;
 
       case 'redacted_thinking':
+        if (isRefusedThinking(block)) break;
         // Round-trip verbatim — `data` is the encrypted reasoning payload;
         // the API rejects/ignores the block without it.
         result.push({

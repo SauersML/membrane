@@ -1,10 +1,11 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import {
   AnthropicAdapter,
   toAnthropicContent,
   fromAnthropicContent,
 } from '../../src/providers/anthropic.js';
 import { BedrockAdapter } from '../../src/providers/bedrock.js';
+import { OpenAIResponsesAPIAdapter } from '../../src/providers/openai-responses-api.js';
 import type { ContentBlock } from '../../src/types/index.js';
 
 function fakeStream(events: any[]) {
@@ -226,6 +227,37 @@ describe.each(builders)('%s request: a thinking block with no signature', (_name
 
     expect(() => build(final, (block) => heard.push(block))).toThrow("would change the request's final role to user");
     expect(heard).toContain(UNSIGNED);
+  });
+});
+
+describe('a conversation that moves from OpenAI to Anthropic', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  async function openAIReply(): Promise<ContentBlock[]> {
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({
+      id: 'resp_1', model: 'gpt-5.4', status: 'completed',
+      output: [
+        { type: 'reasoning', id: 'rs_1', summary: [], encrypted_content: 'openai-cipher' },
+        { type: 'message', id: 'msg_1', role: 'assistant', content: [{ type: 'output_text', text: 'Hello!' }] },
+      ],
+      usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
+    })));
+    const request = { model: 'gpt-5.4', maxTokens: 64, messages: [{ type: 'message', role: 'user', content: 'Say hello.' }] };
+    return (await new OpenAIResponsesAPIAdapter({ apiKey: 'test' }).complete(request as any)).content as ContentBlock[];
+  }
+
+  it.each(builders)('%s: OpenAI\'s encrypted reasoning is left out and reported, its answer kept', async (_name, build) => {
+    const reply = await openAIReply();
+    const heard: unknown[] = [];
+    const built = build(history(reply), (block) => heard.push(block));
+
+    expect(reply[0]).toMatchObject({ type: 'redacted_thinking', data: 'openai-cipher' });
+    expect(built.messages[1].content).toEqual([ANSWER]);
+    expect(heard).toEqual([reply[0]]);
+  });
+
+  it('toAnthropicContent() leaves it out too', async () => {
+    expect(toAnthropicContent(await openAIReply())).toEqual([ANSWER]);
   });
 });
 

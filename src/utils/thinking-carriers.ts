@@ -62,10 +62,12 @@ export function stripThinkingForPrefill<T extends { thinking?: unknown; extra?: 
  * (antra-tess/membrane#191), and refuses another provider's reasoning, such as
  * Gemini's thought parts, under any signature it could be given. A
  * signature-only block, with empty thinking and a signature, is Anthropic's
- * own.
+ * own. It also refuses OpenAI's encrypted reasoning, which only OpenAI can
+ * read: a `redacted_thinking` block whose `rawItem` is a Responses reasoning item.
  */
-export function isUnsignedThinking(block: unknown): boolean {
-  const value = block as { type?: unknown; signature?: unknown } | null | undefined;
+export function isRefusedThinking(block: unknown): boolean {
+  const value = block as { type?: unknown; signature?: unknown; rawItem?: { type?: unknown } } | null | undefined;
+  if (value?.type === 'redacted_thinking') return value.rawItem?.type === 'reasoning';
   return value?.type === 'thinking' && !value.signature;
 }
 

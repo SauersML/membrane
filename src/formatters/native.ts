@@ -3,7 +3,7 @@ import { sanitizeToolName } from '../utils/tool-names.js';
 import { systemChangeRefusedError, unsupportedError } from '../types/errors.js';
 import { isSystemChangeContent } from '../types/content.js';
 import { hasNonEmptyText } from '../utils/empty-text.js';
-import { isUnsignedThinking } from '../utils/thinking-carriers.js';
+import { isRefusedThinking } from '../utils/thinking-carriers.js';
 
 import type {
   NormalizedMessage,
@@ -465,7 +465,7 @@ export class NativeFormatter implements PrefillFormatter {
   ): ProviderMessage[] {
     type Block = { type?: string; text?: unknown };
     const survives = (block: Block): boolean =>
-      (block.type !== 'text' || hasNonEmptyText(block.text)) && !isUnsignedThinking(block);
+      (block.type !== 'text' || hasNonEmptyText(block.text)) && !isRefusedThinking(block);
     const efforts = changes.filter((change) => change.effort !== undefined);
     const others = changes.filter((change) => change.effort === undefined);
     let seen = false;

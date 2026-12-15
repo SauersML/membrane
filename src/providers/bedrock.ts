@@ -276,7 +276,7 @@ export class BedrockAdapter implements ProviderAdapter {
   readonly name = 'bedrock';
   /**
    * Reports what it leaves out or replaces: media with no source object, a
-   * thinking block with no signature, an image whose data the API doesn't
+   * thinking block the API would refuse, an image whose data the API doesn't
    * accept, which goes as the placeholder, a block in a tool_result's content
    * other than text and a base64 or URL image, whitespace-only text, an
    * error tool_result's image, which goes as a note, an error tool_result

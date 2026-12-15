@@ -2719,6 +2719,8 @@ export class Membrane {
       case 'end_turn':
         return 'end_turn';
       case 'max_tokens':
+      // Anthropic: the reply filled the context window before max_tokens.
+      case 'model_context_window_exceeded':
         return 'max_tokens';
       case 'stop_sequence':
         return 'stop_sequence';

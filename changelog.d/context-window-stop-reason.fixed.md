@@ -1,0 +1,1 @@
+- A reply that Anthropic or Bedrock cuts off because it filled the context window (`model_context_window_exceeded`) is now reported as `max_tokens` with `wasTruncated: true`. Before, it was reported as `end_turn`, so a caller took a cut-off reply for a finished one. `details.stop.providerReason` still carries the provider's own token.

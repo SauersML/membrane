@@ -3,7 +3,7 @@ import type { ToolCall, ToolResult } from './tools.js';
 
 export type StopReason =
   | 'end_turn'       // Natural completion
-  | 'max_tokens'     // Hit token limit
+  | 'max_tokens'     // Hit token limit, or filled the context window
   | 'stop_sequence'  // Hit stop sequence
   | 'tool_use'       // Stopped for tool use
   | 'pause_turn'     // Provider paused a long-running turn; the caller is

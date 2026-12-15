@@ -105,6 +105,14 @@ describe('membrane stop-reason mapping is loud', () => {
     expect(warningsNaming(warn, 'zz_stream_reason')).toBe(1);
   });
 
+  it('reports a reply cut off by the context window as truncated, not as finished', async () => {
+    const membrane = new Membrane(new FixedStopReasonAdapter('model_context_window_exceeded'));
+    const response = await membrane.complete(zzRequest);
+    expect(response.stopReason).toBe('max_tokens');
+    expect(response.details.stop.wasTruncated).toBe(true);
+    expect(response.details.stop.providerReason).toBe('model_context_window_exceeded');
+  });
+
   it('leaves a mapped reason unwarned but still discloses the provider token', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const membrane = new Membrane(new FixedStopReasonAdapter('max_tokens'));

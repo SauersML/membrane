@@ -1,0 +1,31 @@
+name: bm-restart
+on: { push: { branches: ['scratch/bm-restart'] } }
+permissions: { contents: read }
+jobs:
+  run:
+    name: ${{ matrix.version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { version: 'released 0.37.2', ref: v0.37.2 }
+          - { version: 'main da58b431', ref: da58b431049ca4a7858497bd790b416b510e64de }
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: { persist-credentials: false, path: here }
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: { persist-credentials: false, path: af, repository: anima-research/agent-framework, ref: '${{ matrix.ref }}' }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with: { node-version: '22.12.0' }
+      - run: cp ../here/restart-unanswered.test.ts test/ && npm install && npm run build && npm run pretest
+        working-directory: af
+      - name: The restart tests, three times
+        working-directory: af
+        run: |
+          failed=0
+          for i in 1 2 3; do
+            node --import ./dist/test/helpers/force-exit-blocking-stdout.js --test --test-force-exit --test-reporter=spec dist/test/restart-unanswered.test.js || failed=1
+          done
+          exit $failed

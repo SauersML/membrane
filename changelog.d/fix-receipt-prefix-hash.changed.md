@@ -1,0 +1,1 @@
+- A cache wire receipt hashes each block of the request once, instead of once more for every cache marker after it. The hashes are the same.

@@ -15,16 +15,16 @@ export interface CacheWireReceipt {
 export function computeCacheWireReceipt(rawRequest: unknown): CacheWireReceipt {
   const requestHash = sha(stableStringify(rawRequest));
   const blocks = flattenWireBlocks(rawRequest);
-  const prefix: unknown[] = [];
+  const prefix = createHash('sha256').update('[');
   const markers: CacheWireMarkerReceipt[] = [];
   let chars = 0;
-  for (const unit of blocks) {
-    prefix.push(unit.identity);
+  for (const [index, unit] of blocks.entries()) {
+    prefix.update((index > 0 ? ',' : '') + stableStringify(unit.identity));
     chars += unit.estimatedChars;
     if (unit.marked) {
       markers.push({
         ordinal: markers.length,
-        prefixHash: sha(stableStringify(prefix)),
+        prefixHash: prefix.copy().update(']').digest('hex'),
         estimatedOffset: Math.ceil(chars / 4),
       });
     }
